@@ -1,0 +1,68 @@
+[
+ {
+  "start": 0.15,
+  "end": 2.971458333333333,
+  "sub": "THIS FIFTY-DOLLAR BILL\nHASN'T CHANGED IN YEARS.",
+  "speed": 1.1
+ },
+ {
+  "start": 3.25,
+  "end": 5.936520833333333,
+  "sub": "SAME PAPER. SAME NUMBER.\nSAME FACE.",
+  "speed": 0.86
+ },
+ {
+  "start": 6.2,
+  "end": 10.047208333333334,
+  "sub": "SO WHY DOES IT BUY LESS\nEVERY TIME HE SPENDS IT?",
+  "speed": 0.86
+ },
+ {
+  "start": 11.3,
+  "end": 14.386125,
+  "sub": "HE REMEMBERS WHEN $50\nFILLED A BASKET.",
+  "speed": 0.86
+ },
+ {
+  "start": 15.2,
+  "end": 18.737041666666666,
+  "sub": "BREAD. MILK. COFFEE.\nA LITTLE EXTRA.",
+  "speed": 0.86
+ },
+ {
+  "start": 19.4,
+  "end": 21.515916666666666,
+  "sub": "TODAY, HE WALKS\nTHE SAME AISLE.",
+  "speed": 0.86
+ },
+ {
+  "start": 22.3,
+  "end": 25.534312500000002,
+  "sub": "PICKS UP THE SAME THINGS.\nAND PUTS SOME BACK.",
+  "speed": 0.86
+ },
+ {
+  "start": 27.4,
+  "end": 29.91345833333333,
+  "sub": "SAME $50.\nFEWER GROCERIES.",
+  "speed": 1.0
+ },
+ {
+  "start": 32.0,
+  "end": 34.68895833333333,
+  "sub": "THE BILL DIDN'T CHANGE.\nTHE PRICES DID.",
+  "speed": 0.9
+ },
+ {
+  "start": 35.0,
+  "end": 39.15775,
+  "sub": "WHEN PRICES RISE OVER TIME,\nTHAT'S INFLATION.",
+  "speed": 1.05
+ },
+ {
+  "start": 39.45,
+  "end": 42.228875,
+  "sub": "EVERY DOLLAR BUYS\nA LITTLE LESS.",
+  "speed": 0.9
+ }
+]

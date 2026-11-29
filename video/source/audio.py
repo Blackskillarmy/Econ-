@@ -1,0 +1,175 @@
+# ECONARCHIVE EA001 - synthesized score + sound design, mixed with the voiceover
+import numpy as np, soundfile as sf, os, json
+B = os.path.dirname(os.path.abspath(__file__))
+SR = 48000
+DUR = 48.0
+N = int(DUR * SR)
+t = np.arange(N) / SR
+rng = np.random.default_rng(1)
+
+
+def lp(x, fc):  # one-pole low-pass
+    a = np.exp(-2 * np.pi * fc / SR)
+    y = np.empty_like(x); acc = 0.0
+    # vectorised via lfilter-like recursion in chunks
+    from scipy.signal import lfilter
+    return lfilter([1 - a], [1, -a], x)
+
+
+def hp(x, fc):
+    return x - lp(x, fc)
+
+
+def env_ad(n, a, d):
+    e = np.ones(n)
+    na = max(1, int(a * SR))
+    e[:na] = np.linspace(0, 1, na)
+    e[na:] = np.exp(-np.arange(n - na) / (d * SR))
+    return e
+
+
+def add(buf, sig, at, gain=1.0):
+    s = int(at * SR)
+    e = min(N, s + len(sig))
+    if s < N:
+        buf[s:e] += sig[:e - s] * gain
+
+
+def seg(a, b):
+    m = np.zeros(N)
+    m[int(a * SR):int(b * SR)] = 1
+    return m
+
+
+def smooth(m, sec):
+    k = int(sec * SR)
+    return np.convolve(m, np.ones(k) / k, mode='same')
+
+
+def note(freq, dur, decay, harm=(1, .5, .25, .12)):
+    n = int(dur * SR); tt = np.arange(n) / SR
+    s = sum(h * np.sin(2 * np.pi * freq * (i + 1) * tt) * np.exp(-tt * (i + 1) * 0.6 / decay) for i, h in enumerate(harm))
+    return s * env_ad(n, 0.004, decay)
+
+
+def hz(m):
+    return 440 * 2 ** ((m - 69) / 12)
+
+
+music = np.zeros(N)
+# cello drone (D2 / A2) with slow vibrato & swell
+vib = 1 + 0.004 * np.sin(2 * np.pi * 5 * t)
+cello = (np.sin(2 * np.pi * hz(38) * vib * t) + 0.5 * np.sin(2 * np.pi * 2 * hz(38) * vib * t) + 0.3 * np.sin(2 * np.pi * 3 * hz(38) * t)
+         + 0.35 * np.sin(2 * np.pi * hz(45) * vib * t))
+cello = lp(cello, 900)
+cello_env = smooth(seg(1.0, 29.8) * 0.8 + seg(31.6, 41.6) * 0.9, 1.5)
+music += cello * cello_env * 0.22
+# piano motif (D minor), sparse
+motif = [(0.0, 62), (2.8, 65), (5.6, 69), (8.4, 67), (12.0, 65), (14.4, 69), (16.8, 72), (19.6, 62),
+         (24.5, 60), (33.0, 62), (35.8, 65), (38.6, 57)]
+for (at, m) in motif:
+    add(music, note(hz(m), 3.5, 1.4), at, 0.16)
+    add(music, note(hz(m - 12), 3.5, 1.8), at, 0.08)
+# warm strings in the memory section
+pad = sum(np.sin(2 * np.pi * hz(m) * t * (1 + 0.003 * np.sin(2 * np.pi * (0.3 + i * 0.1) * t))) for i, m in enumerate([50, 53, 57, 62]))
+music += lp(pad, 1500) * smooth(seg(11.2, 19.0), 1.2) * 0.06
+
+sfx = np.zeros(N)
+amb = np.zeros(N)
+# supermarket ambience: room tone + fluorescent hum, muffled during memory
+room = lp(rng.standard_normal(N), 400) * 0.6
+hum = 0.4 * np.sin(2 * np.pi * 120 * t) + 0.15 * np.sin(2 * np.pi * 240 * t)
+inside = smooth(seg(6.0, 32.0), 0.4)
+memory = smooth(seg(11.2, 19.0), 0.25)
+ambs = room + hum * 0.05
+amb += (ambs * (1 - memory) + lp(ambs, 300) * memory * 1.6) * inside * 0.05
+# distant checkout beeps & carts in the present
+for at in (8.2, 21.5, 25.4):
+    n = note(1800, 0.16, 0.05, harm=(1,)); add(amb, n, at, 0.012)
+for at in (7.0, 23.0):
+    add(amb, lp(rng.standard_normal(int(1.5 * SR)), 900) * env_ad(int(1.5 * SR), 0.5, 0.4), at, 0.02)
+# exterior: traffic rumble + wind
+ext = smooth(seg(39.0, 42.0), 0.3)
+amb += (lp(rng.standard_normal(N), 180) * 0.9 + hp(lp(rng.standard_normal(N), 2500), 600) * 0.25) * ext * 0.07
+
+
+def rustle(d=0.45):
+    n = int(d * SR)
+    x = hp(lp(rng.standard_normal(n), 6000), 1500)
+    am = np.abs(lp(rng.standard_normal(n), 30)); am /= am.max()
+    return x * am * env_ad(n, 0.05, d / 2)
+
+
+def thump(f=70, d=0.25):
+    n = int(d * SR); tt = np.arange(n) / SR
+    return np.sin(2 * np.pi * f * tt * (1 - 0.3 * tt / d)) * env_ad(n, 0.003, d / 4)
+
+
+def step():
+    n = int(0.12 * SR)
+    return lp(rng.standard_normal(n), 1200) * env_ad(n, 0.002, 0.025) * 0.8 + thump(90, 0.12) * 0.6
+
+
+def sub(d=2.2, f=42):
+    n = int(d * SR); tt = np.arange(n) / SR
+    return np.sin(2 * np.pi * f * tt * (1 - 0.15 * tt / d)) * env_ad(n, 0.01, d / 3.5) + lp(rng.standard_normal(n), 120) * env_ad(n, 0.005, 0.08) * 0.6
+
+
+# scene 1: paper rustle
+add(sfx, rustle(0.6), 0.3, 0.10); add(sfx, rustle(0.4), 2.6, 0.07)
+add(sfx, sub(3.0, 36), 0.0, 0.25)
+# scene 2: automatic doors + footsteps
+n = int(1.2 * SR)
+add(sfx, hp(lp(rng.standard_normal(n), 3000), 300) * np.sin(np.linspace(0, np.pi, n)) ** 2, 6.0, 0.07)
+for k in range(9):
+    add(sfx, step(), 6.35 + k * 0.55, 0.16)
+add(sfx, rustle(0.25), 7.6, 0.05)
+# scene 3: slow-motion items landing (muffled)
+for i in range(9):
+    at = 11 + 0.4 + i * 0.68 + 0.9
+    add(sfx, lp(thump(60 + 8 * (i % 3), 0.5), 400), at, 0.22)
+# scene 4: coffee crinkle and sub impact as it goes back
+add(sfx, rustle(0.6), 23.6, 0.12)
+add(sfx, rustle(0.4), 25.6, 0.09)
+add(sfx, thump(110, 0.12), 26.2, 0.18)
+add(sfx, sub(2.4, 40), 26.25, 0.35)
+# scene 5: belt motor, scanner beep, bill tap, coins
+add(sfx, lp(rng.standard_normal(int(2.6 * SR)), 220) * 0.6 + 0.3 * np.sin(2 * np.pi * 95 * np.arange(int(2.6 * SR)) / SR), 27.0, 0.05)
+add(sfx, note(1900, 0.18, 0.06, harm=(1,)), 28.3, 0.05)
+add(sfx, rustle(0.3), 29.9, 0.12); add(sfx, thump(150, 0.06), 30.45, 0.1)
+for j, at in enumerate((31.3, 31.45, 31.6)):
+    n = int(0.6 * SR); tt = np.arange(n) / SR
+    c = sum(np.sin(2 * np.pi * f * tt) * np.exp(-tt * 9) for f in (3150 + j * 210, 4870, 6230 - j * 150))
+    add(sfx, c * env_ad(n, 0.001, 0.12), at, 0.035)
+# scene 6: impact on "inflation"
+vo_meta = json.load(open(os.path.join(B, 'vo.json')))
+infl = vo_meta[9]['end'] - 0.55
+add(sfx, sub(3.0, 38), infl, 0.45)
+# scene 7: wet footsteps
+for k in range(5):
+    add(sfx, hp(step(), 300), 39.2 + k * 0.55, 0.08)
+# scene 8: end card impacts + paper rustle on the logo
+add(sfx, sub(2.0, 40), 42.45, 0.5)
+add(sfx, sub(2.0, 46), 44.4, 0.38)
+add(sfx, rustle(0.7), 46.3, 0.09)
+
+vo, _ = sf.read(os.path.join(B, 'vo.wav'))
+vo = vo[:N] if len(vo) >= N else np.pad(vo, (0, N - len(vo)))
+vo_env = smooth((np.abs(vo) > 0.02).astype(float), 0.35)
+duck = 1 - 0.55 * np.clip(vo_env * 3, 0, 1)
+music_mix = music * duck
+# silence beat after "Fewer groceries."
+quiet = 1 - 0.92 * smooth(seg(30.1, 31.7), 0.3)
+music_mix *= quiet
+# music fades at end card except the last resolving note
+music_mix *= 1 - smooth(seg(42.0, 48.0), 0.8) * 0.85
+mix = vo * 1.0 + music_mix + sfx + amb
+fade = np.ones(N); fade[-int(0.6 * SR):] = np.linspace(1, 0, int(0.6 * SR))
+mix *= fade
+mix = np.tanh(mix * 0.9) / 0.9
+stereo = np.stack([mix, mix], axis=1)
+# subtle stereo width on music/ambience
+side = lp(music_mix + amb, 4000)
+stereo[:, 0] += side * 0.08; stereo[:, 1] -= side * 0.08
+sf.write(os.path.join(B, 'mix.wav'), stereo / max(1.0, np.abs(stereo).max() * 1.05), SR)
+print('ok')
