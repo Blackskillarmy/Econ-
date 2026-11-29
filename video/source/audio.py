@@ -93,6 +93,29 @@ ext = smooth(seg(39.0, 42.0), 0.3)
 amb += (lp(rng.standard_normal(N), 180) * 0.9 + hp(lp(rng.standard_normal(N), 2500), 600) * 0.25) * ext * 0.07
 
 
+
+# ---- v2: motivated rain bed (outside full, inside muffled through glass) ----
+def rain_noise(n, seed):
+    g = np.random.default_rng(seed)
+    x = hp(lp(g.standard_normal(n), 5000), 350)
+    imp = (g.random(n) < 0.003) * g.standard_normal(n)
+    return x + hp(lp(imp, 7000), 1800) * 4
+rain_full = rain_noise(N, 11)
+rain_muff = lp(rain_noise(N, 12), 700) * 2.2
+out_env = smooth(seg(0.0, 6.3), 0.3) * 0.8 + smooth(seg(39.0, 42.3), 0.25) * 1.5
+in_env = smooth(seg(6.3, 11.1), 0.6) * 0.5 + smooth(seg(19.0, 32.0), 0.6) * 0.45 + smooth(seg(32.0, 39.0), 0.6) * 0.9
+amb += rain_full * out_env * 0.05 + rain_muff * in_env * 0.05
+# drips off the awning in scene 1
+for at in (0.9, 1.7, 2.45, 3.6, 4.4, 5.3):
+    add(amb, note(1150 + 300 * rng.random(), 0.25, 0.05, harm=(1, .3)), at, 0.03)
+# door opening lets the storm in for a moment
+add(amb, rain_full[:int(1.3 * SR)] * np.sin(np.linspace(0, np.pi, int(1.3 * SR))), 6.0, 0.06)
+# heavy rain splashes under footsteps in scene 7
+for k in range(5):
+    add(amb, hp(lp(rng.standard_normal(int(0.2 * SR)), 4000), 800) * env_ad(int(0.2 * SR), 0.005, 0.06), 39.25 + k * 0.55, 0.12)
+# faint rain on glass behind the end card
+amb += rain_muff * smooth(seg(42.0, 48.0), 0.5) * 0.02
+
 def rustle(d=0.45):
     n = int(d * SR)
     x = hp(lp(rng.standard_normal(n), 6000), 1500)

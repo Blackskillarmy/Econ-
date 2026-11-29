@@ -666,6 +666,289 @@ def sc8(t, D):
     return im.transform((W, H), Image.AFFINE, (1 / z, 0, 540 - 540 / z, 0, 1 / z, 960 - 960 / z), Image.BICUBIC)
 
 
+# ===================== v2: motivated atmosphere & weather =====================
+def rain_streaks(t, n, seed, size=(W, H), ang=7, lmin=40, lmax=90, vmin=1400, vmax=2200, cmin=120, cmax=220, width=2):
+    r = random.Random(seed)
+    im = Image.new('L', size, 0); d = ImageDraw.Draw(im)
+    ta = math.tan(math.radians(ang))
+    for _ in range(n):
+        x0 = r.uniform(-200, size[0] + 300); y0 = r.uniform(0, size[1] + 300); v = r.uniform(vmin, vmax)
+        l = r.uniform(lmin, lmax); c = r.randint(cmin, cmax)
+        y = (y0 + v * t) % (size[1] + 300) - 150
+        x = x0 - ta * y
+        d.line([(x, y), (x + ta * l, y - l)], fill=c, width=width)
+    return im
+
+
+def glass_water(t, seed, n_riv=14, n_drop=260, size=(W, H), bright=230):
+    """Static beads + rivulets running down a pane of glass."""
+    r = random.Random(seed)
+    im = Image.new('L', size, 0); d = ImageDraw.Draw(im)
+    for _ in range(n_drop):
+        x = r.uniform(0, size[0]); y = r.uniform(0, size[1]); rad = r.choice([3, 4, 5, 6, 8, 10])
+        d.ellipse([x - rad, y - rad * 1.15, x + rad, y + rad * 1.15], fill=55)
+        d.ellipse([x - rad * 0.65, y - rad * 0.75, x - rad * 0.1, y - rad * 0.2], fill=bright)
+    for i in range(n_riv):
+        x0 = r.uniform(0, size[0]); v = r.uniform(110, 300); start = r.uniform(0, 8)
+        Lr = size[1] + 400
+        head = ((t + start) * v) % Lr - 200
+        w0 = r.uniform(0, 6.28)
+        wx = lambda yy: x0 + 7 * math.sin(yy / 70 + w0) + 3 * math.sin(yy / 23 + w0 * 2)
+        pts = [(wx(yy), yy) for yy in np.arange(max(-200, head - 900), head, 8)]
+        if len(pts) > 1:
+            d.line(pts, fill=95, width=4)
+        hx = wx(head)
+        d.ellipse([hx - 9, head - 12, hx + 9, head + 10], fill=80)
+        d.ellipse([hx - 5, head - 8, hx, head - 2], fill=bright)
+    return im
+
+
+def sunbeams(t):
+    beam = Image.new('L', (W, H), 0); d = ImageDraw.Draw(beam)
+    for i, (x0, w, c) in enumerate([(700, 160, 75), (980, 110, 60), (1250, 210, 65), (450, 90, 45)]):
+        sh = 15 * math.sin(t * 0.3 + i)
+        d.polygon([(x0 + sh, -50), (x0 + w + sh, -50), (x0 + w - 900 + sh, H + 50), (x0 - 900 + sh, H + 50)], fill=c)
+    beam = blur(beam, 45)
+    dust = Image.new('L', (W, H), 0); dd = ImageDraw.Draw(dust)
+    r = random.Random(21)
+    for _ in range(260):
+        x = r.uniform(0, W); y = r.uniform(0, H); sp = r.uniform(8, 25); ph = r.uniform(0, 6.28)
+        xx = x + 20 * math.sin(t * 0.4 + ph) + t * sp * 0.4
+        yy = y - t * sp + 10 * math.sin(t * 0.7 + ph * 2)
+        rad = r.choice([1.5, 2, 2.5, 3.5])
+        dd.ellipse([xx - rad, yy - rad, xx + rad, yy + rad], fill=r.randint(150, 255))
+    dust = blur(dust, 0.8)
+    b = np.asarray(beam, np.float32)
+    du = np.asarray(dust, np.float32) * np.clip(b / 45.0, 0, 1)  # dust only visible inside the beams
+    return to_im(b + du)
+
+
+def breath(t0, t, cx, cy):
+    k = t - t0
+    if k < 0 or k > 2.2:
+        return None
+    im = Image.new('L', (W, H), 0); d = ImageDraw.Draw(im)
+    r = random.Random(3)
+    a = math.sin(min(1, k / 0.4) * math.pi / 2) * max(0, 1 - (k - 0.6) / 1.6)
+    for j in range(9):
+        ox = 110 * k * (j / 9 + 0.4) + r.uniform(-20, 20); oy = -70 * k * (j / 9) + r.uniform(-15, 15)
+        rad = 30 + 90 * k * (0.5 + j / 9)
+        d.ellipse([cx + ox - rad, cy + oy - rad * 0.6, cx + ox + rad, cy + oy + rad * 0.6], fill=int(85 * a))
+    return blur(im, 28)
+
+
+BILL_WET = BILL.copy()
+_d = ImageDraw.Draw(BILL_WET); _r = random.Random(17)
+for _ in range(60):
+    x = _r.uniform(80, 2120); y = _r.uniform(60, 880); rad = _r.choice([5, 7, 9, 12, 16])
+    _d.ellipse([x - rad, y - rad * 1.1, x + rad, y + rad * 1.1], fill=140)
+    _d.ellipse([x - rad * 0.8, y - rad * 0.9, x + rad * 0.6, y + rad * 0.7], fill=212)
+    _d.ellipse([x - rad * 0.5, y - rad * 0.7, x - rad * 0.05, y - rad * 0.25], fill=252)
+
+
+def sc1(t, D):  # bill under the awning, rain behind, breath vapor
+    p = t / D
+    rf = ease((p - 0.62) / 0.3)
+    bg = BOKEH1.copy()
+    rain = rain_streaks(t, 170, 5, lmin=90, lmax=170, cmin=90, cmax=170, width=3)
+    bg = ImageChops.add(bg, rain)
+    bg = blur(bg, lerp(22, 5, rf))
+    face = Image.new('L', (W, H), 0); fm = Image.new('L', (W, H), 0)
+    head_shoulders(ImageDraw.Draw(face), 600, 520, 1.6, 30, 150)
+    head_shoulders(ImageDraw.Draw(fm), 600, 520, 1.6, 255, 255)
+    face = blur(face, lerp(26, 6, rf)); fm = blur(fm, lerp(26, 6, rf))
+    bg = Image.composite(face, bg, fm)
+    br = breath(4.2, t, 690, 650)
+    if br is not None:
+        bg = ImageChops.add(bg, br)
+    bg = to_im(np.asarray(bg, np.float32) * 0.55)
+    s = lerp(0.98, 1.12, ease(p))
+    L, M = place(BILL_WET, BILL_M, 1640, 470, 640 + 30 * math.sin(t * 0.7), 1240 - 40 * p, s, -12 + 2 * p)
+    light = radial(520, 1000, 1300, 1.15, 0.12)
+    L = to_im(np.asarray(L, np.float32) * light)
+    L = blur(L, lerp(0, 9, rf)); M = blur(M, lerp(0, 9, rf))
+    out = comp(bg, L, M)
+    k = (t - 2.0) / 0.55  # a single drop falls off the bill edge
+    if 0 < k < 1:
+        d = ImageDraw.Draw(out); y = 760 + 1200 * k * k; x = 300 - 20 * k
+        d.ellipse([x - 9, y - 14, x + 9, y + 11], fill=210)
+        d.ellipse([x - 4, y - 9, x + 1, y - 3], fill=255)
+    return out
+
+
+def sc2(t, D):  # entrance: rain-streaked doors, wet coat, extras
+    p = t / D
+    door = ease(t / 1.0)
+    cz = lerp(-1.5, 3.2, ease(p * 0.9 + 0.05))
+    im = aisle(cz, cx=lerp(0.25, -0.05, p))
+    ex = Image.new('L', (W, H), 0); exm = Image.new('L', (W, H), 0)
+    for dd_, col in ((ImageDraw.Draw(ex), 28), (ImageDraw.Draw(exm), 255)):
+        xa = 470 + 8 * t
+        walker(dd_, xa, 838, 0.085, t * 5.0, fill=col, rim=col)
+        dd_.rectangle([xa + 25, 905, xa + 70, 935], fill=col)
+        xb = 430 + (t * 70)
+        walker(dd_, xb, 848, 0.07, t * 7, fill=col, rim=col)
+    im = Image.composite(blur(ex, 1.6), im, blur(exm, 1.6))
+    d = ImageDraw.Draw(im)
+    if t < 1.3:
+        gap = door * 560
+        water = glass_water(t + 6, 31, n_riv=12, n_drop=220)
+        for sgn in (-1, 1):
+            x0 = 540 + sgn * 6 + sgn * gap
+            rect = [min(x0, x0 + sgn * 560), 250, max(x0, x0 + sgn * 560), 1700]
+            ov = Image.new('L', (W, H), 0); ImageDraw.Draw(ov).rectangle(rect, fill=255)
+            wsh = water.transform((W, H), Image.AFFINE, (1, 0, -sgn * gap, 0, 1, 0))
+            glass = ImageChops.add(ImageChops.add(im, Image.new('L', (W, H), 45)), wsh)
+            im = Image.composite(glass, im, to_im(np.asarray(ov, np.float32) * 0.62))
+            ImageDraw.Draw(im).rectangle(rect, outline=200, width=8)
+        d = ImageDraw.Draw(im)
+    cx = 600 + 10 * math.sin(t * 1.2); by = 980; s = 0.95; ph = t * 2 * math.pi / 1.1
+    walker(d, cx, by, s, ph)
+    bob = abs(math.cos(ph)) * 10 * s
+    r = random.Random(8)
+    for _ in range(45):  # rain beads on the wet wool shoulders (top light catches only the shoulder line)
+        x = cx + r.uniform(-235, 235) * s; y = by - bob + r.uniform(-8, 45) * s
+        rad = r.choice([1, 1.5, 2])
+        d.ellipse([x - rad, y - rad, x + rad, y + rad], fill=r.randint(70, 150))
+    for _ in range(0):  # (hair strands disabled: read as noise at this scale)
+        x = cx + r.uniform(-75, 75) * s; y = by - bob - r.uniform(130, 320) * s
+        d.line([(x, y), (x + r.uniform(-3, 3), y + 14)], fill=r.randint(55, 105), width=2)
+    return im
+
+
+_sc3_base = sc3
+
+
+def sc3(t, D):  # memory: low morning sun, volumetric beams, dust
+    return ImageChops.add(_sc3_base(t, D), to_im(np.asarray(sunbeams(t), np.float32) * 0.6))
+
+
+def sc6(t, D):  # realization at the rain-streaked window
+    p = t / D
+    rf = ease((p - 0.25) / 0.3)
+    im = Image.new('L', (W, H), 8)
+    winm = Image.new('L', (W, H), 0); ImageDraw.Draw(winm).rectangle([0, 0, 250, H], fill=255)
+    win = to_im(np.asarray(winm, np.float32) * 0.24)
+    hl = Image.new('L', (W, H), 0); hd = ImageDraw.Draw(hl)
+    for (per, off, y) in ((3.2, 0.0, 780), (4.1, 1.7, 850)):
+        u = ((t + off) % per) / per
+        x = lerp(-300, 1400, u)
+        for dx in (0, 120):
+            hd.ellipse([x + dx - 40, y - 30, x + dx + 40, y + 30], fill=255)
+    hl = blur(hl, 30)
+    win = ImageChops.add(win, ImageChops.multiply(hl, winm))
+    win = ImageChops.add(win, ImageChops.multiply(glass_water(t, 44, n_riv=16, n_drop=200), winm))
+    im = ImageChops.add(im, blur(win, 1.5))
+    im = ImageChops.add(im, to_im(np.asarray(hl, np.float32) * 0.22))
+    rays = Image.new('L', (W, H), 0); rd = ImageDraw.Draw(rays)
+    for i in range(4):
+        rd.polygon([(0, 200 + i * 230), (0, 330 + i * 230), (W, 640 + i * 260), (W, 520 + i * 260)], fill=58)
+    im = ImageChops.add(im, blur(rays, 40))
+    face = Image.new('L', (W, H), 0); fd = ImageDraw.Draw(face)
+    head_shoulders(fd, 560, 560, 1.75, 22, 175, rim_dx=-9, rim_dy=-3)
+    hm = Image.new('L', (W, H), 0)
+    head_shoulders(ImageDraw.Draw(hm), 560, 560, 1.75, 255, 255, rim_dx=-9, rim_dy=-3)
+    km = Image.new('L', (W, H), 0)
+    ImageDraw.Draw(km).ellipse([560 - 170, 560 - 230, 560 + 10, 560 + 200], fill=255)
+    km = ImageChops.multiply(blur(km, 40), hm)
+    face = Image.composite(ImageChops.add(face, Image.new('L', (W, H), 48)), face, km)
+    rr = random.Random(9); fd = ImageDraw.Draw(face)
+    for _ in range(260):
+        bx = 560 + rr.uniform(-140, 140); by = 560 + rr.uniform(60, 190)
+        if ((bx - 560) / 150) ** 2 + ((by - 600) / 170) ** 2 < 1:
+            fd.point((bx, by), fill=rr.randint(70, 140))
+    fb = lerp(18, 1.5, rf)
+    im = Image.composite(blur(face, fb), im, blur(hm, fb))
+    s = lerp(0.62, 0.66, p)
+    L, M = place(BILL, BILL_M, 1300, 470, 560 + 20 * math.sin(t * 0.9), 1530 - 15 * p, s, -7 + 3 * p)
+    L = to_im(np.asarray(L, np.float32) * radial(250, 1250, 1100, 1.15, 0.25))
+    bb = lerp(0, 12, rf)
+    im = Image.composite(blur(L, bb), im, blur(M, bb))
+    # moving shadows of the rivulets on the window, projected across face and bill
+    sh = np.asarray(blur(glass_water(t * 0.9 + 3, 45, n_riv=26, n_drop=110, bright=160), 7), np.float32)
+    im = to_im(np.asarray(im, np.float32) * (1 - 0.6 * sh / 255.0))
+    z = lerp(1.0, 1.07, p)
+    return im.transform((W, H), Image.AFFINE, (1 / z, 0, 540 - 540 / z, 0, 1 / z, 900 - 900 / z), Image.BICUBIC)
+
+
+def sc7(t, D):  # heavy rain: crane up & pull back over the wet lot
+    p = t / D
+    e = ease(p)
+    z = lerp(1.38, 1.0, e)
+    cxs = PARK.width / 2
+    ty = 960 - 960 / z + 260 * (1 - e)
+    x0s = cxs - 540 / z
+    im = PARK.transform((W, H), Image.AFFINE, (1 / z, 0, x0s, 0, 1 / z, ty), Image.BICUBIC)
+    S = lambda xs, ys: ((xs - x0s) * z, (ys - ty) * z)
+    yh = S(0, 1010)[1]
+    arr = np.asarray(im, np.float32)
+    # headlight sweep across the lot + its streak reflection
+    u = t / 3.0
+    hx = lerp(-300, 1400, u)
+    hl = Image.new('L', (W, H), 0); hd = ImageDraw.Draw(hl)
+    for dx in (0, 110):
+        hd.ellipse([hx + dx - 18, yh - 30, hx + dx + 18, yh - 6], fill=255)
+    hd.rectangle([hx - 10, yh, hx + 130, yh + 520], fill=60)
+    arr += np.asarray(blur(hl, 14), np.float32) * 0.9
+    arr = arr * 0.92 + 16  # rain haze lifts the blacks
+    im = to_im(arr)
+    # walker + reflection in the wet asphalt
+    fxs = cxs + 20; fys = lerp(1290, 1190, p); ss = lerp(0.40, 0.30, p)
+    fx, fy = S(fxs, fys); s = ss * z
+    ph = t * 2 * math.pi / 1.1
+    wl = Image.new('L', (W, H), 0); wm = Image.new('L', (W, H), 0)
+    walker(ImageDraw.Draw(wl), fx, fy, s, ph, fill=12, rim=70)
+    walker(ImageDraw.Draw(wm), fx, fy, s, ph, fill=255, rim=255)
+    feet = int(fy + 1500 * s)
+    refl = wl.transpose(Image.FLIP_TOP_BOTTOM); rm = wm.transpose(Image.FLIP_TOP_BOTTOM)
+    shift = 2 * feet - H
+    refl = refl.transform((W, H), Image.AFFINE, (1, 0, 0, 0, 1, -shift)); rm = rm.transform((W, H), Image.AFFINE, (1, 0, 0, 0, 1, -shift))
+    im = Image.composite(blur(refl, 4), im, to_im(np.asarray(blur(rm, 4), np.float32) * 0.45))
+    im = Image.composite(wl, im, wm)
+    d = ImageDraw.Draw(im)
+    d.rectangle([fx + 95 * s, fy + 640 * s, fx + 175 * s, fy + 760 * s], fill=180)
+    # footstep splashes
+    for k, sg in ((0, -1), (1, 1)):
+        loc = (ph / (2 * math.pi) + k * 0.5) % 1.0
+        if loc < 0.3:
+            rr = random.Random(int(ph / (2 * math.pi)) * 10 + k)
+            footx = fx + sg * 70 * s
+            for _ in range(10):
+                a = rr.uniform(-1.3, 1.3); h = rr.uniform(10, 40) * (loc / 0.3) * s * 3
+                d.ellipse([footx + math.sin(a) * h - 2, feet - abs(math.cos(a)) * h - 2, footx + math.sin(a) * h + 2, feet - abs(math.cos(a)) * h + 2], fill=200)
+    # rain impact rings and crowns on puddles
+    r = random.Random(99)
+    for i in range(90):
+        per = r.uniform(0.35, 0.8); phs = r.uniform(0, per)
+        cyc = int((t + phs) / per); uu = ((t + phs) % per) / per
+        q = random.Random(i * 1000 + cyc)
+        y = q.uniform(yh + 20, H); x = q.uniform(0, W)
+        depth = (y - yh) / max(1, H - yh)
+        rad = lerp(2, 28 * (0.3 + depth), uu)
+        c = int(lerp(210, 90, uu) * (1 - uu))
+        if c > 10:
+            d.ellipse([x - rad, y - rad * 0.28, x + rad, y + rad * 0.28], outline=c, width=2 if depth > 0.4 else 1)
+        if uu < 0.18:
+            for _ in range(4):
+                a = q.uniform(-1.2, 1.2); hh = (8 + 20 * depth) * (uu / 0.18)
+                d.line([(x, y), (x + math.sin(a) * hh * 0.6, y - hh)], fill=175, width=1)
+    # two depths of rain: fine far streaks + heavy near streaks
+    far = rain_streaks(t + 39, 380, 71, lmin=25, lmax=50, vmin=1800, vmax=2400, cmin=110, cmax=170, width=1)
+    near = blur(rain_streaks(t + 39, 70, 72, lmin=130, lmax=240, vmin=2400, vmax=3000, cmin=150, cmax=225, width=3), 1.6)
+    im = ImageChops.add(im, to_im(np.asarray(far, np.float32) * 0.7))
+    im = ImageChops.add(im, to_im(np.asarray(near, np.float32) * 0.6))
+    return im
+
+
+_sc8_base = sc8
+
+
+def sc8(t, D):  # end card over droplets running down black glass
+    base = _sc8_base(t, D)
+    water = to_im(np.asarray(blur(glass_water(t * 0.5, 88, n_riv=8, n_drop=150, bright=200), 1.2), np.float32) * 0.13)
+    return ImageChops.lighter(base, water)
+
+
 SCENES = [(0, 6, sc1), (6, 11, sc2), (11, 19, sc3), (19, 27, sc4), (27, 32, sc5), (32, 39, sc6), (39, 42, sc7), (42, 48, sc8)]
 MEMORY = (11, 19)
 
