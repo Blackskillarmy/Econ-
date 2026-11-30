@@ -344,8 +344,13 @@ def basket_front(im, ox, oy):
             x += 78
     d.rounded_rectangle([BX0 - 18 + ox, BRIM - 22 + oy, BX1 + 18 + ox, BRIM + 40 + oy], 18, fill=150)
     d.line([(BX0 + ox, BRIM + oy - 22), (BX1 + ox, BRIM + oy - 22)], fill=205, width=5)
-    for hx in (BX0 + 120, BX1 - 120):
-        d.arc([hx - 160 + ox, BRIM - 420 + oy, hx + 160 + ox, BRIM + 60 + oy], 200, 340, fill=24, width=26)
+    # front handle folded down along the basket wall, fixed at two pivots on the rim
+    hp = [(BX0 + 95 + ox, BRIM + 14 + oy), (BX0 + 118 + ox, BRIM + 74 + oy), (BX1 - 118 + ox, BRIM + 74 + oy), (BX1 - 95 + ox, BRIM + 14 + oy)]
+    d.line(hp, fill=26, width=22, joint='curve')
+    d.line([(x, y - 7) for (x, y) in hp[1:3]], fill=78, width=3)
+    for (px, py) in (hp[0], hp[3]):
+        d.ellipse([px - 17, py - 17, px + 17, py + 17], fill=58)
+        d.ellipse([px - 6, py - 6, px + 6, py + 6], fill=150)
 
 
 def draw_item(im, kind, cx, by, ang, s=1.0):
@@ -706,7 +711,7 @@ def glass_water(t, seed, n_riv=14, n_drop=260, size=(W, H), bright=230):
 def sunbeams(t):
     beam = Image.new('L', (W, H), 0); d = ImageDraw.Draw(beam)
     for i, (x0, w, c) in enumerate([(700, 160, 75), (980, 110, 60), (1250, 210, 65), (450, 90, 45)]):
-        sh = 15 * math.sin(t * 0.3 + i)
+        sh = 5 * t
         d.polygon([(x0 + sh, -50), (x0 + w + sh, -50), (x0 + w - 900 + sh, H + 50), (x0 - 900 + sh, H + 50)], fill=c)
     beam = blur(beam, 45)
     dust = Image.new('L', (W, H), 0); dd = ImageDraw.Draw(dust)
@@ -783,11 +788,17 @@ def sc2(t, D):  # entrance: rain-streaked doors, wet coat, extras
     im = aisle(cz, cx=lerp(0.25, -0.05, p))
     ex = Image.new('L', (W, H), 0); exm = Image.new('L', (W, H), 0)
     for dd_, col in ((ImageDraw.Draw(ex), 28), (ImageDraw.Draw(exm), 255)):
-        xa = 470 + 8 * t
-        walker(dd_, xa, 838, 0.085, t * 5.0, fill=col, rim=col)
-        dd_.rectangle([xa + 25, 905, xa + 70, 935], fill=col)
-        xb = 430 + (t * 70)
-        walker(dd_, xb, 848, 0.07, t * 7, fill=col, rim=col)
+        gs = 1 + 0.25 * p  # grows gently as the camera dollies toward them
+        xa = 470 - 30 * p; ya = 838 + 10 * p
+        walker(dd_, xa, ya, 0.085 * gs, 0.0, fill=col, rim=col)
+        cx0 = xa + 22 * gs; cy0 = ya + 62 * gs
+        dd_.rectangle([cx0, cy0, cx0 + 52 * gs, cy0 + 32 * gs], outline=col, width=3)
+        for k in range(1, 4):
+            dd_.line([cx0 + k * 13 * gs, cy0, cx0 + k * 13 * gs, cy0 + 32 * gs], fill=col, width=1)
+        dd_.line([cx0, cy0, cx0 - 12 * gs, cy0 - 8 * gs], fill=col, width=3)
+        for wx in (cx0 + 3 * gs, cx0 + 45 * gs):
+            dd_.ellipse([wx, cy0 + 34 * gs, wx + 6 * gs, cy0 + 40 * gs], fill=col)
+        walker(dd_, 650 + 25 * p, 852 + 8 * p, 0.066 * gs, 0.0, fill=col, rim=col)
     im = Image.composite(blur(ex, 1.6), im, blur(exm, 1.6))
     d = ImageDraw.Draw(im)
     if t < 1.3:
@@ -800,7 +811,7 @@ def sc2(t, D):  # entrance: rain-streaked doors, wet coat, extras
             im = Image.composite(glass, im, to_im(np.asarray(ov, np.float32) * 0.62))
             ImageDraw.Draw(im).rectangle(rect, outline=200, width=8)
         d = ImageDraw.Draw(im)
-    cx = 600 + 10 * math.sin(t * 1.2); by = 980; s = 0.95; ph = t * 2 * math.pi / 1.1
+    cx = 600 - 14 * p; by = 980; s = 0.95; ph = t * 2 * math.pi / 1.1
     hands = walker(d, cx, by, s, ph)
     if t > 0.9:  # carries the gray hand basket in his right hand
         hx, hy = hands[1]
@@ -895,17 +906,21 @@ def sc7(t, D):  # heavy rain: crane up & pull back over the wet lot
     arr = arr * 0.92 + 16  # rain haze lifts the blacks
     im = to_im(arr)
     # walker + reflection in the wet asphalt
-    fxs = cxs + 20; fys = lerp(1290, 1190, p); ss = lerp(0.40, 0.30, p)
+    feet_src = lerp(1640, 1470, p); ss = (feet_src - 1010) * 0.00053  # size follows the ground-plane perspective
+    fxs = cxs + 20; fys = feet_src - 1470 * ss
     fx, fy = S(fxs, fys); s = ss * z
     ph = t * 2 * math.pi / 1.1
     wl = Image.new('L', (W, H), 0); wm = Image.new('L', (W, H), 0)
     hands = walker(ImageDraw.Draw(wl), fx, fy, s, ph, fill=12, rim=70)
     walker(ImageDraw.Draw(wm), fx, fy, s, ph, fill=255, rim=255)
-    feet = int(fy + 1500 * s)
+    feet = int(fy + 1470 * s)
     refl = wl.transpose(Image.FLIP_TOP_BOTTOM); rm = wm.transpose(Image.FLIP_TOP_BOTTOM)
     shift = 2 * feet - H
     refl = refl.transform((W, H), Image.AFFINE, (1, 0, 0, 0, 1, -shift)); rm = rm.transform((W, H), Image.AFFINE, (1, 0, 0, 0, 1, -shift))
     im = Image.composite(blur(refl, 4), im, to_im(np.asarray(blur(rm, 4), np.float32) * 0.45))
+    shm = Image.new('L', (W, H), 0)
+    ImageDraw.Draw(shm).ellipse([fx - 150 * s, feet - 16 * s, fx + 150 * s, feet + 20 * s], fill=200)  # contact shadow
+    im = Image.composite(Image.new('L', (W, H), 14), im, blur(shm, max(2, 6 * s)))
     im = Image.composite(wl, im, wm)
     d = ImageDraw.Draw(im)
     hx, hy = hands[1]
@@ -960,7 +975,7 @@ def walker(d, cx, by, s, phase, fill=14, rim=95):
     by = shoulder line. Returns (left_hand, right_hand) screen positions."""
     plain = (fill == rim)
     sw = math.sin(phase)
-    by = by - abs(math.cos(phase)) * 10 * s
+    by = by - abs(math.cos(phase)) * 2 * s
 
     def P(x, y, ox=0, oy=0):
         return (cx + x * s + ox, by + y * s + oy)
@@ -1069,6 +1084,127 @@ def head_shoulders(d, cx, cy, s, fill, rim, rim_dx=-7, rim_dy=-6):
 
 _sc8_v2 = sc8
 sc8 = _sc8_base  # no droplets behind the end card: rain only outside
+# ===================== v4: realistic coffee bag, held by a hand, placed back in its row =====================
+def coffee_bag(w=230, h=360, base=52):
+    """Stand-up coffee pouch: crimped top seal, aroma valve, abstract label, cylindrical shading, creases."""
+    im = Image.new('L', (w, h), base); m = Image.new('L', (w, h), 0)
+    md = ImageDraw.Draw(m)
+    md.polygon([(10, 34), (w - 10, 34), (w - 2, h - 26), (w - 14, h - 4), (14, h - 4), (2, h - 26)], fill=255)
+    zig = [(x, 34 if (x // 8) % 2 else 26) for x in range(10, w - 9, 4)]
+    md.polygon([(10, 34)] + zig + [(w - 10, 34), (w - 10, 6), (10, 6)], fill=255)
+    a = np.full((h, w), float(base))
+    xs = np.linspace(-1, 1, w)
+    shade = 0.62 + 0.38 * np.cos(xs * 1.25) + 0.55 * np.exp(-((xs + 0.38) / 0.09) ** 2)  # foil sheen strip
+    a *= shade[None, :]
+    a[6:36] = a[6:36] * 1.35 + 12  # crimped seal band
+    a[h - 30:] *= np.linspace(1.0, 0.55, 30)[:, None]  # gusset bottom falls into shadow
+    im = to_im(a)
+    d = ImageDraw.Draw(im)
+    for y in range(10, 34, 4):
+        d.line([(12, y), (w - 12, y)], fill=int(base * 0.9), width=1)
+    d.line([(10, 40), (w - 10, 40)], fill=int(base * 1.8), width=2)  # fold line under the seal
+    d.rounded_rectangle([34, 120, w - 34, 262], 10, fill=172)  # label panel
+    d.rounded_rectangle([40, 126, w - 40, 256], 8, outline=110, width=2)
+    d.ellipse([w // 2 - 26, 146, w // 2 + 26, 210], fill=70)  # bean emblem
+    d.arc([w // 2 - 14, 150, w // 2 + 14, 206], 250, 110, fill=172, width=4)
+    for i, ww in enumerate((120, 90, 70)):
+        d.line([(w // 2 - ww // 2, 224 + i * 10), (w // 2 + ww // 2, 224 + i * 10)], fill=120, width=3)
+    d.ellipse([w // 2 - 15, 58, w // 2 + 15, 88], fill=int(base * 0.7))  # one-way aroma valve
+    d.ellipse([w // 2 - 7, 66, w // 2 + 7, 80], fill=int(base * 1.6))
+    rr = random.Random(4)
+    for _ in range(9):  # foil creases
+        x0 = rr.uniform(15, w - 15); y0 = rr.uniform(45, h - 40)
+        d.line([(x0, y0), (x0 + rr.uniform(-25, 25), y0 + rr.uniform(20, 60))], fill=int(min(255, base * rr.choice([0.75, 1.5]))), width=2)
+    return blur(im, 0.6), blur(m, 0.5)
+
+
+CBAG, CBAG_M = coffee_bag()
+
+
+def fwd(icx, icy, cx, cy, s, ang, u, v):
+    a = math.radians(ang); c, sn = math.cos(a), math.sin(a)
+    du, dv = u - icx, v - icy
+    return (cx + s * (c * du - sn * dv), cy + s * (sn * du + c * dv))
+
+
+def draw_hand(im, anchor, s, behind):
+    """Thomas's right hand gripping the bag's left edge; coat sleeve to the frame corner."""
+    d = ImageDraw.Draw(im)
+    ax, ay = anchor
+    if behind:
+        d.polygon([(ax - 40 * s, ay - 60 * s), (ax + 10 * s, ay - 50 * s), (ax - 60 * s, ay + 160 * s), (-260, H + 300),
+                   (-500, H + 100)], fill=22)  # charcoal sleeve
+        d.line([(ax - 40 * s, ay - 58 * s), (-500, H + 100)], fill=60, width=max(2, int(4 * s)))  # sleeve edge in light
+        d.polygon([(ax - 40 * s, ay - 60 * s), (ax - 12 * s, ay - 56 * s), (ax - 30 * s, ay + 20 * s), (ax - 58 * s, ay + 14 * s)], fill=165)  # shirt cuff
+        d.ellipse([ax - 45 * s, ay - 55 * s, ax + 40 * s, ay + 60 * s], fill=96)  # palm behind the bag
+    else:
+        for i in range(4):  # fingers wrapping the front of the bag
+            y0 = ay - 44 * s + i * 25 * s
+            ln = (58 - abs(i - 1.3) * 7) * s
+            d.rounded_rectangle([ax - 6 * s, y0, ax + ln, y0 + 22 * s], int(10 * s), fill=112)
+            d.line([(ax + ln - 12 * s, y0 + 4 * s), (ax + ln - 12 * s, y0 + 18 * s)], fill=88, width=max(1, int(2 * s)))  # knuckle crease
+            d.line([(ax, y0 + 22 * s), (ax + ln - 4 * s, y0 + 22 * s)], fill=70, width=max(1, int(2 * s)))
+        d.ellipse([ax - 30 * s, ay + 52 * s, ax + 18 * s, ay + 80 * s], fill=104)  # thumb tip below
+
+
+ROW_X = [-60, 170, 400, 630, 860, 1090]  # coffee bags on the shelf; slot 3 (630) is the gap he returns to
+
+
+def sc4(t, D):  # present: near-empty basket, then the coffee bag goes back on the shelf
+    if t < 3.3:
+        p = t / 3.3
+        return basket_frame(t, FEW, ox=-40 + 15 * p, oy=-110 - 30 * p, bg_shift=80 + 20 * p)
+    tt = t - 3.3; DD = D - 3.3; p = tt / DD
+    to_label = ease((p - 0.15) / 0.18); to_bag = ease((p - 0.36) / 0.14)
+    place_k = ease((p - 0.5) / 0.32)
+    release = ease((p - 0.84) / 0.16)
+    shelf_focus = to_label * (1 - to_bag) + place_k  # 0 = focus on the bag in hand, 1 = focus on the shelf
+    shelf_focus = min(1.0, shelf_focus)
+    im = to_im(np.asarray(AISLE_BG_SOFT, np.float32) * 0.55)
+    lay = Image.new('L', (W, H), 0); ld = ImageDraw.Draw(lay)
+    lm = Image.new('L', (W, H), 0); lmd = ImageDraw.Draw(lm)
+    ld.rectangle([-50, 330, W + 50, 905], fill=30); lmd.rectangle([-50, 330, W + 50, 1010], fill=255)  # shelf back panel
+    ld.rectangle([-50, 330, W + 50, 352], fill=120)  # upper shelf edge
+    bs = 0.9
+    for i, x in enumerate(ROW_X):
+        if i == 3:
+            continue
+        L, M = place(CBAG, CBAG_M, 115, 356, x + 115 * bs - 115 * bs, 886, bs, 0)
+        lay = Image.composite(L, lay, M); ld = ImageDraw.Draw(lay)
+    ld.polygon([(-50, 870), (W + 50, 870), (W + 50, 905), (-50, 905)], fill=150)  # plank top
+    ld.rectangle([-50, 905, W + 50, 1000], fill=168)
+    ld.rectangle([-50, 905, W + 50, 914], fill=228)
+    lab = Image.new('L', (W, H), 0); labd = ImageDraw.Draw(lab)
+    labd.rectangle([560, 925, 900, 990], fill=242)
+    labd.text((730, 958), "$ 0.00", font=F('Inter-Black.otf', 58), fill=25, anchor='mm')
+    lab = blur(lab, 9)  # price digits never readable
+    lay = Image.composite(lab, lay, blur(ImageChops.lighter(Image.new('L', (W, H), 0), lab).point(lambda v: 255 if v > 5 else 0), 2))
+    sb = lerp(11, 1.2, shelf_focus)
+    im = Image.composite(blur(lay, sb), im, blur(lm, sb))
+    # the bag in his hand: big in the foreground, slowly turned to read the back, then set into the gap
+    ang = lerp(lerp(-9, 7, ease(p / 0.45)), 0, place_k)
+    sc = lerp(2.05, bs, place_k)
+    cx = lerp(330, ROW_X[3], place_k)
+    by = lerp(1760, 886, place_k) - 260 * math.sin(math.pi * place_k)  # lifted over the shelf edge, then set down
+    bag_blur = lerp(0, 10, to_label * (1 - to_bag)) if place_k < 0.05 else lerp(2, 1.2, place_k)
+    anchor = fwd(115, 356, cx, by, sc, ang, 14, 175)
+    anchor = (anchor[0] - 420 * release, anchor[1] + 650 * release)
+    hs = sc * 0.95
+    hand_l = Image.new('L', (W, H), 0); hand_m = Image.new('L', (W, H), 0)
+    draw_hand(hand_l, anchor, hs, True); draw_hand(hand_m, anchor, hs, True)
+    hand_m = hand_m.point(lambda v: 255 if v > 0 else 0)
+    hb = bag_blur if release < 0.05 else 3
+    im = Image.composite(blur(hand_l, hb), im, blur(hand_m, hb))
+    L, M = place(CBAG, CBAG_M, 115, 356, cx, by, sc, ang)
+    im = Image.composite(blur(L, bag_blur), im, blur(M, bag_blur))
+    fl = Image.new('L', (W, H), 0); fm = Image.new('L', (W, H), 0)
+    draw_hand(fl, anchor, hs, False); draw_hand(fm, anchor, hs, False)
+    fm = fm.point(lambda v: 255 if v > 0 else 0)
+    im = Image.composite(blur(fl, hb), im, blur(fm, hb))
+    z = lerp(1.0, 1.06, p)
+    return im.transform((W, H), Image.AFFINE, (1 / z, 0, 540 - 540 / z, 0, 1 / z, 960 - 960 / z), Image.BICUBIC)
+
+
 SCENES = [(0, 6, sc1), (6, 11, sc2), (11, 19, sc3), (19, 27, sc4), (27, 32, sc5), (32, 39, sc6), (39, 42, sc7), (42, 48, sc8)]
 MEMORY = (11, 19)
 

@@ -115,6 +115,20 @@ for k in range(5):
     add(amb, hp(lp(rng.standard_normal(int(0.2 * SR)), 4000), 800) * env_ad(int(0.2 * SR), 0.005, 0.06), 39.25 + k * 0.55, 0.12)
 # faint rain on glass behind the end card
 
+
+# ---- classic shop door bell when he enters ----
+def shop_bell():
+    n = int(1.8 * SR); tt = np.arange(n) / SR
+    sig = np.zeros(n)
+    for strike, amp in ((0.0, 1.0), (0.12, 0.65), (0.27, 0.4), (0.45, 0.22)):
+        k = int(strike * SR); t2 = tt[:n - k]
+        b = sum(a_ * np.sin(2 * np.pi * f * t2 + ph) * np.exp(-t2 * dk)
+                for f, a_, dk, ph in ((2093, 1.0, 3.0, 0), (2099, 0.6, 3.2, 0.5), (2093 * 2.76, 0.45, 6, 1), (2093 * 5.40, 0.2, 11, 2)))
+        sig[k:] += b * amp * env_ad(n - k, 0.0008, 0.9)
+    return sig / np.abs(sig).max()
+bell_track = np.zeros(N)
+add(bell_track, shop_bell(), 6.0, 0.11)
+
 def rustle(d=0.45):
     n = int(d * SR)
     x = hp(lp(rng.standard_normal(n), 6000), 1500)
@@ -197,7 +211,7 @@ if ratio < 20:
     bed = music_mix + sfx + amb
 print('voice-to-bed during speech: %.1f dB' % (20 * np.log10(rms(vo[speech]) / rms(bed[speech]))))
 print('bed peak outside speech: %.2f, voice peak: %.2f' % (np.abs(bed[~speech]).max(), np.abs(vo).max()))
-mix = vo * 1.0 + bed
+mix = vo * 1.0 + bed + bell_track
 fade = np.ones(N); fade[-int(0.6 * SR):] = np.linspace(1, 0, int(0.6 * SR))
 mix *= fade
 mix = np.tanh(mix * 0.9) / 0.9
