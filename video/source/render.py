@@ -792,21 +792,26 @@ def sc2(t, D):  # entrance: rain-streaked doors, wet coat, extras
     d = ImageDraw.Draw(im)
     if t < 1.3:
         gap = door * 560
-        water = glass_water(t + 6, 31, n_riv=12, n_drop=220)
         for sgn in (-1, 1):
             x0 = 540 + sgn * 6 + sgn * gap
             rect = [min(x0, x0 + sgn * 560), 250, max(x0, x0 + sgn * 560), 1700]
             ov = Image.new('L', (W, H), 0); ImageDraw.Draw(ov).rectangle(rect, fill=255)
-            wsh = water.transform((W, H), Image.AFFINE, (1, 0, -sgn * gap, 0, 1, 0))
-            glass = ImageChops.add(ImageChops.add(im, Image.new('L', (W, H), 45)), wsh)
+            glass = ImageChops.add(im, Image.new('L', (W, H), 45))
             im = Image.composite(glass, im, to_im(np.asarray(ov, np.float32) * 0.62))
             ImageDraw.Draw(im).rectangle(rect, outline=200, width=8)
         d = ImageDraw.Draw(im)
     cx = 600 + 10 * math.sin(t * 1.2); by = 980; s = 0.95; ph = t * 2 * math.pi / 1.1
-    walker(d, cx, by, s, ph)
-    bob = abs(math.cos(ph)) * 10 * s
+    hands = walker(d, cx, by, s, ph)
+    if t > 0.9:  # carries the gray hand basket in his right hand
+        hx, hy = hands[1]
+        d.arc([hx - 70 * s, hy - 40 * s, hx + 70 * s, hy + 90 * s], 180, 360, fill=25, width=max(2, int(9 * s)))
+        d.polygon([(hx - 105 * s, hy + 25 * s), (hx + 105 * s, hy + 25 * s), (hx + 85 * s, hy + 150 * s), (hx - 85 * s, hy + 150 * s)], fill=105)
+        for row in range(2):
+            for col in range(4):
+                x0 = hx - 75 * s + col * 40 * s; y0 = hy + 50 * s + row * 45 * s
+                d.rectangle([x0, y0, x0 + 22 * s, y0 + 25 * s], fill=60)
     r = random.Random(8)
-    for _ in range(45):  # rain beads on the wet wool shoulders (top light catches only the shoulder line)
+    for _ in range(0):  # rain beads on the wet wool shoulders (top light catches only the shoulder line)
         x = cx + r.uniform(-235, 235) * s; y = by - bob + r.uniform(-8, 45) * s
         rad = r.choice([1, 1.5, 2])
         d.ellipse([x - rad, y - rad, x + rad, y + rad], fill=r.randint(70, 150))
@@ -837,7 +842,6 @@ def sc6(t, D):  # realization at the rain-streaked window
             hd.ellipse([x + dx - 40, y - 30, x + dx + 40, y + 30], fill=255)
     hl = blur(hl, 30)
     win = ImageChops.add(win, ImageChops.multiply(hl, winm))
-    win = ImageChops.add(win, ImageChops.multiply(glass_water(t, 44, n_riv=16, n_drop=200), winm))
     im = ImageChops.add(im, blur(win, 1.5))
     im = ImageChops.add(im, to_im(np.asarray(hl, np.float32) * 0.22))
     rays = Image.new('L', (W, H), 0); rd = ImageDraw.Draw(rays)
@@ -865,8 +869,6 @@ def sc6(t, D):  # realization at the rain-streaked window
     bb = lerp(0, 12, rf)
     im = Image.composite(blur(L, bb), im, blur(M, bb))
     # moving shadows of the rivulets on the window, projected across face and bill
-    sh = np.asarray(blur(glass_water(t * 0.9 + 3, 45, n_riv=26, n_drop=110, bright=160), 7), np.float32)
-    im = to_im(np.asarray(im, np.float32) * (1 - 0.6 * sh / 255.0))
     z = lerp(1.0, 1.07, p)
     return im.transform((W, H), Image.AFFINE, (1 / z, 0, 540 - 540 / z, 0, 1 / z, 900 - 900 / z), Image.BICUBIC)
 
@@ -897,7 +899,7 @@ def sc7(t, D):  # heavy rain: crane up & pull back over the wet lot
     fx, fy = S(fxs, fys); s = ss * z
     ph = t * 2 * math.pi / 1.1
     wl = Image.new('L', (W, H), 0); wm = Image.new('L', (W, H), 0)
-    walker(ImageDraw.Draw(wl), fx, fy, s, ph, fill=12, rim=70)
+    hands = walker(ImageDraw.Draw(wl), fx, fy, s, ph, fill=12, rim=70)
     walker(ImageDraw.Draw(wm), fx, fy, s, ph, fill=255, rim=255)
     feet = int(fy + 1500 * s)
     refl = wl.transpose(Image.FLIP_TOP_BOTTOM); rm = wm.transpose(Image.FLIP_TOP_BOTTOM)
@@ -906,7 +908,10 @@ def sc7(t, D):  # heavy rain: crane up & pull back over the wet lot
     im = Image.composite(blur(refl, 4), im, to_im(np.asarray(blur(rm, 4), np.float32) * 0.45))
     im = Image.composite(wl, im, wm)
     d = ImageDraw.Draw(im)
-    d.rectangle([fx + 95 * s, fy + 640 * s, fx + 175 * s, fy + 760 * s], fill=180)
+    hx, hy = hands[1]
+    d.line([(hx - 20 * s, hy), (hx - 30 * s, hy + 40 * s)], fill=150, width=max(1, int(3 * s)))
+    d.line([(hx + 20 * s, hy), (hx + 30 * s, hy + 40 * s)], fill=150, width=max(1, int(3 * s)))
+    d.rectangle([hx - 45 * s, hy + 40 * s, hx + 45 * s, hy + 170 * s], fill=175)
     # footstep splashes
     for k, sg in ((0, -1), (1, 1)):
         loc = (ph / (2 * math.pi) + k * 0.5) % 1.0
@@ -949,6 +954,121 @@ def sc8(t, D):  # end card over droplets running down black glass
     return ImageChops.lighter(base, water)
 
 
+# ===================== v3: detailed figures (no cape look) =====================
+def walker(d, cx, by, s, phase, fill=14, rim=95):
+    """Thomas from behind: tailored overcoat, separate arms and hands, trousers, shoes, head with ears & hair.
+    by = shoulder line. Returns (left_hand, right_hand) screen positions."""
+    plain = (fill == rim)
+    sw = math.sin(phase)
+    by = by - abs(math.cos(phase)) * 10 * s
+
+    def P(x, y, ox=0, oy=0):
+        return (cx + x * s + ox, by + y * s + oy)
+
+    c = lambda v: fill if plain else max(0, min(255, v))
+    trou, shoe, skin, hair, seam = c(fill + 12), c(fill - 6), c(50), c(fill + 30), c(fill + 13)
+    # legs: thigh -> knee -> ankle, opposite phase per leg, plus shoes
+    for sg, ls in ((-1, sw), (1, -sw)):
+        lx = sg * 62
+        off = ls * 55
+        kx = lx + off * 0.5
+        d.polygon([P(lx - 54, 880), P(lx + 54, 880), P(kx + 46, 1180), P(lx + off + 40, 1430), P(lx + off - 40, 1430), P(kx - 46, 1180)], fill=trou)
+        if not plain:
+            d.line([P(lx + 6, 960), P(kx + 4, 1180), P(lx + off + 4, 1420)], fill=c(trou + 8), width=max(1, int(3 * s)))
+        lift = max(0.0, -ls) * 28
+        d.ellipse([*P(lx + off - 50, 1418 - lift), *P(lx + off + 50, 1472 - lift)], fill=shoe)
+        if not plain:
+            d.arc([*P(lx + off - 46, 1420 - lift), *P(lx + off + 46, 1468 - lift)], 190, 350, fill=c(70), width=max(1, int(3 * s)))
+
+    arm_sw = {-1: -sw * 22, 1: sw * 22}
+
+    def silhouette(ox, oy, col, hand_col):
+        # tailored coat: shoulders -> nipped waist -> hem
+        d.polygon([P(-118, -20, ox, oy), P(118, -20, ox, oy), P(196, 8, ox, oy), P(214, 62, ox, oy), P(190, 470, ox, oy),
+                   P(212, 940, ox, oy), P(-212, 940, ox, oy), P(-190, 470, ox, oy), P(-214, 62, ox, oy), P(-196, 8, ox, oy)], fill=col)
+        for sg in (-1, 1):  # sleeves, slightly away from the body, swinging
+            a = arm_sw[sg]
+            d.polygon([P(sg * 168, 10, ox, oy), P(sg * 222, 40, ox, oy), P(sg * 250 + a, 330, ox, oy), P(sg * 246 + a * 1.9, 640, ox, oy),
+                       P(sg * 176 + a * 1.9, 646, ox, oy), P(sg * 184 + a, 330, ox, oy)], fill=col)
+            d.ellipse([*P(sg * 211 + a * 2.0 - 25, 632, ox, oy), *P(sg * 211 + a * 2.0 + 25, 728, ox, oy)], fill=hand_col)
+        d.polygon([P(-112, -70, ox, oy), P(112, -70, ox, oy), P(128, 12, ox, oy), P(-128, 12, ox, oy)], fill=col)  # turned-up collar
+        d.rectangle([*P(-36, -112, ox, oy), *P(36, -62, ox, oy)], fill=hand_col)  # neck
+        for sg in (-1, 1):  # ears
+            d.ellipse([*P(sg * 80 - 13, -250, ox, oy), *P(sg * 80 + 13, -170, ox, oy)], fill=hand_col)
+        d.ellipse([*P(-78, -340, ox, oy), *P(78, -100, ox, oy)], fill=col if plain else hair)  # back of head
+
+    if not plain:
+        silhouette(-3 * s, -5 * s, rim, rim)  # top/edge rim from the fluorescent tubes
+    silhouette(0, 0, fill, skin)
+    hands = (P(-211 + arm_sw[-1] * 2.0, 690), P(211 + arm_sw[1] * 2.0, 690))
+    if plain:
+        return hands
+    # coat construction details
+    d.line([P(0, 40), P(0, 700)], fill=seam, width=max(1, int(3 * s)))  # centre back seam
+    d.line([P(0, 700), P(0, 940)], fill=c(fill + 30), width=max(1, int(4 * s)))  # vent
+    d.line([P(4, 700), P(14, 940)], fill=c(fill + 6), width=max(1, int(2 * s)))
+    d.rectangle([*P(-118, 455), *P(118, 492)], fill=c(fill + 9))  # half belt
+    for sg in (-1, 1):
+        d.ellipse([*P(sg * 100 - 9, 464), *P(sg * 100 + 9, 482)], fill=c(fill + 35))  # belt buttons
+        d.line([P(sg * 196, 10), P(sg * 172, 330)], fill=c(fill - 6), width=max(1, int(4 * s)))  # sleeve/body separation
+        d.line([P(sg * 150, 120), P(sg * 70, 400)], fill=c(fill + 7), width=max(1, int(3 * s)))  # fabric fold
+        d.line([P(sg * 180 + arm_sw[sg] * 1.9, 600), P(sg * 248 + arm_sw[sg] * 1.9, 600)], fill=c(fill + 12), width=max(1, int(3 * s)))  # cuff
+    d.line([P(-112, -70), P(112, -70)], fill=c(fill + 40), width=max(1, int(3 * s)))  # collar edge in top light
+    # salt-and-pepper hair: graphite crown, silver at the sides and nape
+    rr = random.Random(5)
+    for _ in range(int(320 * min(1.0, s * 1.2)) + 10):
+        a = rr.uniform(0, 2 * math.pi); rad = rr.uniform(0.2, 0.95)
+        x = math.cos(a) * 76 * rad; y = -220 + math.sin(a) * 118 * rad
+        side = abs(x) / 76 + max(0, (y + 160) / 70)
+        col = rr.randint(70, 105) if side > 0.8 else rr.randint(36, 56)
+        d.line([P(x, y), P(x + rr.uniform(-2, 2), y + 8)], fill=col, width=max(1, int(2 * s)))
+    d.arc([*P(-58, -150), *P(58, -102)], 20, 160, fill=c(80), width=max(1, int(2 * s)))  # trimmed hairline at the nape
+    return hands
+
+
+def head_shoulders(d, cx, cy, s, fill, rim, rim_dx=-7, rim_dy=-6):
+    """Thomas facing camera, back-lit: head, ears, beard, neck, overcoat with lapels, sweater and shirt collar."""
+    plain = (fill == rim)
+
+    def P(x, y, ox=0, oy=0):
+        return (cx + x * s + ox, cy + y * s + oy)
+
+    def sil(ox, oy, col):
+        d.ellipse([*P(-86, -135, ox, oy), *P(86, 105, ox, oy)], fill=col)
+        for sg in (-1, 1):
+            d.ellipse([*P(sg * 91 - 14, -32, ox, oy), *P(sg * 91 + 14, 38, ox, oy)], fill=col)
+        d.polygon([P(-74, 20, ox, oy), P(74, 20, ox, oy), P(62, 128, ox, oy), P(0, 168, ox, oy), P(-62, 128, ox, oy)], fill=col)
+        d.rectangle([*P(-44, 100, ox, oy), *P(44, 200, ox, oy)], fill=col)
+        d.polygon([P(-58, 168, ox, oy), P(-185, 205, ox, oy), P(-282, 245, ox, oy), P(-330, 315, ox, oy), P(-352, 420, ox, oy),
+                   P(-362, 900, ox, oy), P(362, 900, ox, oy), P(352, 420, ox, oy), P(330, 315, ox, oy), P(282, 245, ox, oy),
+                   P(185, 205, ox, oy), P(58, 168, ox, oy)], fill=col)
+
+    if rim is not None:
+        sil(rim_dx * s, rim_dy * s, rim)
+    sil(0, 0, fill)
+    if plain:
+        return
+    w = max(2, int(4 * s))
+    d.polygon([P(-74, 182), P(0, 350), P(74, 182), P(56, 176), P(0, 300), P(-56, 176)], fill=min(255, fill + 26))  # sweater V
+    d.polygon([P(-56, 168), P(0, 262), P(56, 168), P(42, 150), P(0, 212), P(-42, 150)], fill=min(255, fill + 72))  # shirt collar
+    for sg in (-1, 1):
+        d.line([P(sg * 78, 180), P(sg * 160, 420), P(sg * 66, 720)], fill=min(255, fill + 24), width=w)  # lapel edge
+        d.line([P(sg * 160, 420), P(sg * 205, 395)], fill=min(255, fill + 24), width=w)  # notch
+        d.line([P(sg * 262, 430), P(sg * 276, 900)], fill=max(0, fill - 14), width=w)  # sleeve seam
+    d.ellipse([*P(-12, 520), *P(12, 544)], fill=min(255, fill + 30))  # horn button
+    d.chord([*P(-86, -135), *P(86, -15)], 180, 360, fill=max(0, fill - 6))  # hair mass
+    rr = random.Random(77)
+    for _ in range(34):  # back-lit flyaway hairs
+        a = rr.uniform(math.pi * 1.05, math.pi * 1.95); x = math.cos(a) * 86; y = -70 + math.sin(a) * 66
+        d.line([P(x, y), P(x * 1.05 + rr.uniform(-6, 6), y - rr.uniform(5, 15))], fill=rim, width=1)
+    for _ in range(140):  # beard texture
+        bx = rr.uniform(-66, 66); by_ = rr.uniform(30, 160)
+        if (bx / 70) ** 2 + ((by_ - 80) / 90) ** 2 < 1:
+            d.point(P(bx, by_), fill=min(255, fill + rr.randint(10, 45)))
+
+
+_sc8_v2 = sc8
+sc8 = _sc8_base  # no droplets behind the end card: rain only outside
 SCENES = [(0, 6, sc1), (6, 11, sc2), (11, 19, sc3), (19, 27, sc4), (27, 32, sc5), (32, 39, sc6), (39, 42, sc7), (42, 48, sc8)]
 MEMORY = (11, 19)
 

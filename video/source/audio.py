@@ -103,7 +103,7 @@ def rain_noise(n, seed):
 rain_full = rain_noise(N, 11)
 rain_muff = lp(rain_noise(N, 12), 700) * 2.2
 out_env = smooth(seg(0.0, 6.3), 0.3) * 0.8 + smooth(seg(39.0, 42.3), 0.25) * 1.5
-in_env = smooth(seg(6.3, 11.1), 0.6) * 0.5 + smooth(seg(19.0, 32.0), 0.6) * 0.45 + smooth(seg(32.0, 39.0), 0.6) * 0.9
+in_env = np.zeros(N)  # rain is heard only outside
 amb += rain_full * out_env * 0.05 + rain_muff * in_env * 0.05
 # drips off the awning in scene 1
 for at in (0.9, 1.7, 2.45, 3.6, 4.4, 5.3):
@@ -114,7 +114,6 @@ add(amb, rain_full[:int(1.3 * SR)] * np.sin(np.linspace(0, np.pi, int(1.3 * SR))
 for k in range(5):
     add(amb, hp(lp(rng.standard_normal(int(0.2 * SR)), 4000), 800) * env_ad(int(0.2 * SR), 0.005, 0.06), 39.25 + k * 0.55, 0.12)
 # faint rain on glass behind the end card
-amb += rain_muff * smooth(seg(42.0, 48.0), 0.5) * 0.02
 
 def rustle(d=0.45):
     n = int(d * SR)
@@ -179,14 +178,26 @@ add(sfx, rustle(0.7), 46.3, 0.09)
 vo, _ = sf.read(os.path.join(B, 'vo.wav'))
 vo = vo[:N] if len(vo) >= N else np.pad(vo, (0, N - len(vo)))
 vo_env = smooth((np.abs(vo) > 0.02).astype(float), 0.35)
-duck = 1 - 0.55 * np.clip(vo_env * 3, 0, 1)
+duck = 1 - 0.7 * np.clip(vo_env * 3, 0, 1)
 music_mix = music * duck
 # silence beat after "Fewer groceries."
 quiet = 1 - 0.92 * smooth(seg(30.1, 31.7), 0.3)
 music_mix *= quiet
 # music fades at end card except the last resolving note
 music_mix *= 1 - smooth(seg(42.0, 48.0), 0.8) * 0.85
-mix = vo * 1.0 + music_mix + sfx + amb
+speech = vo_env > 0.5
+music_mix *= 0.35; sfx *= 0.4; amb *= 0.45
+duck2 = 1 - 0.6 * np.clip(vo_env * 3, 0, 1)  # sound effects & ambience also step back under the voice
+sfx *= duck2; amb *= duck2
+bed = music_mix + sfx + amb
+rms = lambda x: np.sqrt(np.mean(x ** 2) + 1e-12)
+ratio = 20 * np.log10(rms(vo[speech]) / rms(bed[speech]))
+if ratio < 20:
+    k = 10 ** ((ratio - 20) / 20); music_mix *= k; sfx *= k; amb *= k
+    bed = music_mix + sfx + amb
+print('voice-to-bed during speech: %.1f dB' % (20 * np.log10(rms(vo[speech]) / rms(bed[speech]))))
+print('bed peak outside speech: %.2f, voice peak: %.2f' % (np.abs(bed[~speech]).max(), np.abs(vo).max()))
+mix = vo * 1.0 + bed
 fade = np.ones(N); fade[-int(0.6 * SR):] = np.linspace(1, 0, int(0.6 * SR))
 mix *= fade
 mix = np.tanh(mix * 0.9) / 0.9
