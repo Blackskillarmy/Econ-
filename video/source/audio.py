@@ -58,7 +58,7 @@ def hz(m):
 
 music = np.zeros(N)
 # cello drone (D2 / A2) with slow vibrato & swell
-vib = 1 + 0.004 * np.sin(2 * np.pi * 5 * t)
+vib = 1.0  # steady tone: no vibrato (it read as wobbling)
 cello = (np.sin(2 * np.pi * hz(38) * vib * t) + 0.5 * np.sin(2 * np.pi * 2 * hz(38) * vib * t) + 0.3 * np.sin(2 * np.pi * 3 * hz(38) * t)
          + 0.35 * np.sin(2 * np.pi * hz(45) * vib * t))
 cello = lp(cello, 900)
@@ -71,7 +71,7 @@ for (at, m) in motif:
     add(music, note(hz(m), 3.5, 1.4), at, 0.16)
     add(music, note(hz(m - 12), 3.5, 1.8), at, 0.08)
 # warm strings in the memory section
-pad = sum(np.sin(2 * np.pi * hz(m) * t * (1 + 0.003 * np.sin(2 * np.pi * (0.3 + i * 0.1) * t))) for i, m in enumerate([50, 53, 57, 62]))
+pad = sum(np.sin(2 * np.pi * hz(m) * t) for m in [50, 53, 57, 62])
 music += lp(pad, 1500) * smooth(seg(11.2, 19.0), 1.2) * 0.06
 
 sfx = np.zeros(N)
@@ -111,8 +111,6 @@ for at in (0.9, 1.7, 2.45, 3.6, 4.4, 5.3):
 # door opening lets the storm in for a moment
 add(amb, rain_full[:int(1.3 * SR)] * np.sin(np.linspace(0, np.pi, int(1.3 * SR))), 6.0, 0.06)
 # heavy rain splashes under footsteps in scene 7
-for k in range(5):
-    add(amb, hp(lp(rng.standard_normal(int(0.2 * SR)), 4000), 800) * env_ad(int(0.2 * SR), 0.005, 0.06), 39.25 + k * 0.55, 0.12)
 # faint rain on glass behind the end card
 
 
@@ -123,7 +121,7 @@ def shop_bell():
     for strike, amp in ((0.0, 1.0), (0.12, 0.65), (0.27, 0.4), (0.45, 0.22)):
         k = int(strike * SR); t2 = tt[:n - k]
         b = sum(a_ * np.sin(2 * np.pi * f * t2 + ph) * np.exp(-t2 * dk)
-                for f, a_, dk, ph in ((2093, 1.0, 3.0, 0), (2099, 0.6, 3.2, 0.5), (2093 * 2.76, 0.45, 6, 1), (2093 * 5.40, 0.2, 11, 2)))
+                for f, a_, dk, ph in ((2093, 1.0, 3.0, 0), (2093 * 2.76, 0.45, 6, 1), (2093 * 5.40, 0.2, 11, 2)))
         sig[k:] += b * amp * env_ad(n - k, 0.0008, 0.9)
     return sig / np.abs(sig).max()
 bell_track = np.zeros(N)
@@ -146,6 +144,31 @@ def step():
     return lp(rng.standard_normal(n), 1200) * env_ad(n, 0.002, 0.025) * 0.8 + thump(90, 0.12) * 0.6
 
 
+def step_indoor(k):
+    """Leather sole on vinyl tiles: heel strike, then a softer toe roll, with a short room reflection."""
+    g = np.random.default_rng(100 + k)
+    n = int(0.35 * SR); out = np.zeros(n)
+    heel = hp(lp(g.standard_normal(int(0.03 * SR)), 3500 + 400 * g.random()), 700) * env_ad(int(0.03 * SR), 0.0005, 0.006)
+    body = lp(g.standard_normal(int(0.06 * SR)), 260) * env_ad(int(0.06 * SR), 0.001, 0.014) * 1.6
+    toe = hp(lp(g.standard_normal(int(0.05 * SR)), 2500), 500) * env_ad(int(0.05 * SR), 0.003, 0.012) * 0.45
+    out[:len(heel)] += heel; out[:len(body)] += body
+    o = int((0.065 + 0.01 * g.random()) * SR); out[o:o + len(toe)] += toe
+    refl = np.zeros(n); d = int(0.018 * SR); refl[d:] = out[:-d] * 0.25
+    return (out + lp(refl, 2000)) / 2.0
+
+
+def step_wet(k):
+    """Shoe hitting a shallow puddle: low contact, then a short splash spray."""
+    g = np.random.default_rng(200 + k)
+    n = int(0.4 * SR); out = np.zeros(n)
+    body = lp(g.standard_normal(int(0.07 * SR)), 220) * env_ad(int(0.07 * SR), 0.001, 0.016) * 1.4
+    spl_n = int(0.25 * SR)
+    spray = hp(lp(g.standard_normal(spl_n), 6000), 1200) * env_ad(spl_n, 0.006, 0.05)
+    spray *= 1 + 0.6 * (g.random(spl_n) < 0.004) * 6  # a few droplet ticks
+    out[:len(body)] += body; o = int(0.008 * SR); out[o:o + spl_n] += spray * 0.7
+    return out / 2.0
+
+
 def sub(d=2.2, f=42):
     n = int(d * SR); tt = np.arange(n) / SR
     return np.sin(2 * np.pi * f * tt * (1 - 0.15 * tt / d)) * env_ad(n, 0.01, d / 3.5) + lp(rng.standard_normal(n), 120) * env_ad(n, 0.005, 0.08) * 0.6
@@ -157,8 +180,9 @@ add(sfx, sub(3.0, 36), 0.0, 0.25)
 # scene 2: automatic doors + footsteps
 n = int(1.2 * SR)
 add(sfx, hp(lp(rng.standard_normal(n), 3000), 300) * np.sin(np.linspace(0, np.pi, n)) ** 2, 6.0, 0.07)
+# footsteps synced to the picture: a foot plants every 0.55 s, first at 6.275 s
 for k in range(9):
-    add(sfx, step(), 6.35 + k * 0.55, 0.16)
+    st = step_indoor(k); add(bell_track, st / np.abs(st).max(), 6.275 + k * 0.55, 0.075 * (1.0 - 0.04 * k))
 add(sfx, rustle(0.25), 7.6, 0.05)
 # scene 3: slow-motion items landing (muffled)
 for i in range(9):
@@ -182,8 +206,8 @@ vo_meta = json.load(open(os.path.join(B, 'vo.json')))
 infl = vo_meta[9]['end'] - 0.55
 add(sfx, sub(3.0, 38), infl, 0.45)
 # scene 7: wet footsteps
-for k in range(5):
-    add(sfx, hp(step(), 300), 39.2 + k * 0.55, 0.08)
+for k in range(6):
+    st = step_wet(k); add(bell_track, st / np.abs(st).max(), 39.275 + k * 0.55, 0.09 * (1.0 - 0.1 * k))
 # scene 8: end card impacts + paper rustle on the logo
 add(sfx, sub(2.0, 40), 42.45, 0.5)
 add(sfx, sub(2.0, 46), 44.4, 0.38)
@@ -191,23 +215,26 @@ add(sfx, rustle(0.7), 46.3, 0.09)
 
 vo, _ = sf.read(os.path.join(B, 'vo.wav'))
 vo = vo[:N] if len(vo) >= N else np.pad(vo, (0, N - len(vo)))
-vo_env = smooth((np.abs(vo) > 0.02).astype(float), 0.35)
-duck = 1 - 0.7 * np.clip(vo_env * 3, 0, 1)
+speech_mask = np.zeros(N)
+for m_ in vo_meta:
+    speech_mask[int(m_['start'] * SR):int(m_['end'] * SR)] = 1
+vo_env = np.clip(smooth(smooth(speech_mask, 0.5), 0.5), 0, 1)  # slow, glide-in/glide-out envelope per spoken line
+duck = 1 - 0.35 * vo_env
 music_mix = music * duck
 # silence beat after "Fewer groceries."
 quiet = 1 - 0.92 * smooth(seg(30.1, 31.7), 0.3)
 music_mix *= quiet
 # music fades at end card except the last resolving note
 music_mix *= 1 - smooth(seg(42.0, 48.0), 0.8) * 0.85
-speech = vo_env > 0.5
+speech = speech_mask > 0.5
 music_mix *= 0.35; sfx *= 0.4; amb *= 0.45
-duck2 = 1 - 0.6 * np.clip(vo_env * 3, 0, 1)  # sound effects & ambience also step back under the voice
+duck2 = 1 - 0.3 * vo_env  # effects & ambience step back gently while a line is spoken
 sfx *= duck2; amb *= duck2
 bed = music_mix + sfx + amb
 rms = lambda x: np.sqrt(np.mean(x ** 2) + 1e-12)
 ratio = 20 * np.log10(rms(vo[speech]) / rms(bed[speech]))
-if ratio < 20:
-    k = 10 ** ((ratio - 20) / 20); music_mix *= k; sfx *= k; amb *= k
+if ratio < 18:
+    k = 10 ** ((ratio - 18) / 20); music_mix *= k; sfx *= k; amb *= k
     bed = music_mix + sfx + amb
 print('voice-to-bed during speech: %.1f dB' % (20 * np.log10(rms(vo[speech]) / rms(bed[speech]))))
 print('bed peak outside speech: %.2f, voice peak: %.2f' % (np.abs(bed[~speech]).max(), np.abs(vo).max()))
